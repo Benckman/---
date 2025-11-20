@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Heart Animation — I Love You</title>
+  <style>
+    html,body { height:100%; margin:0; background:#000; }
+    #canvas { display:block; width:100%; height:100vh; }
+    /* Center fallback message */
+    .no-canvas {
+      color:#fff; font-family:system-ui,Segoe UI,Roboto,Arial; 
+      display:flex; align-items:center; justify-content:center; height:100vh;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <script>
+  // Parametric heart animation converted from the Python turtle code.
+  // hearta(k) = 15 * sin(k)^3
+  // heartb(k) = 12*cos(k) - 5*cos(2k) - 2*cos(3k) - cos(4k)
+
+  (function () {
+    const canvas = document.getElementById('canvas');
+    if (!canvas || !canvas.getContext) {
+      document.body.innerHTML = '<div class="no-canvas">Browser tidak mendukung canvas.</div>';
+      return;
+    }
+    const ctx = canvas.getContext('2d');
+
+    // handle high-DPI displays
+    function resizeCanvas() {
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      canvas.style.width = window.innerWidth + 'px';
+      canvas.style.height = window.innerHeight + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      centerX = window.innerWidth / 2;
+      centerY = window.innerHeight / 2;
+      recomputePoints();
+    }
+
+    // heart functions (k in radians)
+    function hearta(k) {
+      return 15 * Math.pow(Math.sin(k), 3);
+    }
+    function heartb(k) {
+      return 12 * Math.cos(k) - 5 * Math.cos(2 * k) - 2 * Math.cos(3 * k) - Math.cos(4 * k);
+    }
+
+    // compute points (in canvas coordinates)
+    let points = [];
+    let centerX = window.innerWidth / 2;
+    let centerY = window.innerHeight / 2;
+    // scale chosen so heart nicely fills screen; recomputed on resize
+    let scale = Math.min(window.innerWidth, window.innerHeight) / 40;
+
+    function recomputePoints() {
+      points = [];
+      scale = Math.min(window.innerWidth, window.innerHeight) / 40;
+      // use finer step for smoothness
+      const step = 0.5; // degrees
+      for (let i = 0; i <= 360; i += step) {
+        const k = i * Math.PI / 180;
+        const x = hearta(k) * 20 * (scale / 20); // original *20, scaled
+        const y = heartb(k) * 20 * (scale / 20);
+        // invert y because canvas y grows downward; center on screen
+        points.push({ x: centerX + x, y: centerY - y });
+      }
+    }
+
+    // drawing state
+    let idx = 0;
+    let drawingComplete = false;
+    let animationId = null;
+
+    // styles
+    const strokeColor = '#FF3B3B'; // heart stroke
+    const fillColor = '#FF2B2B';   // heart fill
+    const bgColor = '#000';        // background
+
+    // initial clear
+    function clearBackground() {
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    // draw progressive line
+    function drawStep() {
+      if (idx === 0) {
+        clearBackground();
+        ctx.lineWidth = 2.5;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = strokeColor;
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+      }
+
+      // number of segments per frame controls animation speed
+      const segmentsPerFrame = 6;
+      let drawn = 0;
+      while (idx < points.length && drawn < segmentsPerFrame) {
+        const p = points[idx];
+        ctx.lineTo(p.x, p.y);
+        idx++;
+        drawn++;
+      }
+      ctx.stroke();
+
+      if (idx >= points.length) {
+        // finish: close path & fill
+        ctx.closePath();
+        // create filled heart by drawing the full path into a Path2D and filling
+        const path = new Path2D();
+        path.moveTo(points[0].x, points[0].y);
+        for (let i = 1; i < points.length; i++) path.lineTo(points[i].x, points[i].y);
+        path.closePath();
+
+        // subtle shadow
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.6)';
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = fillColor;
+        ctx.fill(path);
+        ctx.restore();
+
+        drawingComplete = true;
+        // start text fade-in
+        startTextFadeIn();
+        cancelAnimationFrame(animationId);
+        return;
+      }
+      animationId = requestAnimationFrame(drawStep);
+    }
+
+    // Text fade-in
+    let textAlpha = 0;
+    function startTextFadeIn() {
+      textAlpha = 0;
+      fadeTick();
+    }
+    function fadeTick() {
+      // redraw final scene (filled heart) + text with alpha
+      clearBackground();
+      // draw filled heart again (no stroke, just fill)
+      const path = new Path2D();
+      path.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i++) path.lineTo(points[i].x, points[i].y);
+      path.closePath();
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.6)';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = fillColor;
+      ctx.fill(path);
+      ctx.restore();
+
+      // draw small glossy highlight (optional)
+      ctx.save();
+      ctx.globalAlpha = 0.08;
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      // small ellipse near top-left of heart
+      ctx.ellipse(centerX - scale*3.6, centerY - scale*3.6, scale*2.4, scale*1.2, -0.6, 0, Math.PI*2);
+      ctx.fill();
+      ctx.restore();
+
+      // draw text
+      textAlpha += 0.02;
+      if (textAlpha > 1) textAlpha = 1;
+      ctx.save();
+      ctx.globalAlpha = textAlpha;
+      const fontSize = Math.round(Math.min(window.innerWidth, window.innerHeight) / 18);
+      ctx.font = `bold ${fontSize}px "Segoe UI", Roboto, Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      // text shadow
+      ctx.shadowColor = 'rgba(0,0,0,0.8)';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#fff';
+      ctx.fillText('I Love You', centerX, centerY);
+      ctx.restore();
+
+      if (textAlpha < 1) {
+        requestAnimationFrame(fadeTick);
+      } else {
+        // final touch: gentle pulsing effect on text
+        pulseText();
+      }
+    }
+
+    // subtle pulsing of text scale
+    let pulsePhase = 0;
+    function pulseText() {
+      // redraw background + heart
+      clearBackground();
+      const path = new Path2D();
+      path.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i++) path.lineTo(points[i].x, points[i].y);
+      path.closePath();
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.6)';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = fillColor;
+      ctx.fill(path);
+      ctx.restore();
+
+      // compute scale pulse
+      pulsePhase += 0.06;
+      const pulse = 1 + 0.02 * Math.sin(pulsePhase);
+
+      ctx.save();
+      ctx.translate(centerX, centerY);
+      ctx.scale(pulse, pulse);
+      ctx.globalAlpha = 1;
+      const fontSize = Math.round(Math.min(window.innerWidth, window.innerHeight) / 18);
+      ctx.font = `bold ${fontSize}px "Segoe UI", Roboto, Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(0,0,0,0.85)';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = '#fff';
+      ctx.fillText('I Love You', 0, 0);
+      ctx.restore();
+
+      requestAnimationFrame(pulseText);
+    }
+
+    // start everything
+    function start() {
+      recomputePoints();
+      idx = 0;
+      drawingComplete = false;
+      clearBackground();
+      animationId = requestAnimationFrame(drawStep);
+    }
+
+    // handle resize
+    window.addEventListener('resize', () => {
+      resizeCanvas();
+      // if drawing is in progress, continue from current idx but recomputed points may shift.
+      // For simplicity restart animation on resize.
+      cancelAnimationFrame(animationId);
+      start();
+    });
+
+    // init
+    resizeCanvas();
+    start();
+
+    // Optional: let user click/tap to immediately finish drawing and show text
+    canvas.addEventListener('click', () => {
+      if (!drawingComplete) {
+        idx = points.length; // fast-forward
+      }
+    });
+
+  })();
+  </script>
+</body>
+</html>
